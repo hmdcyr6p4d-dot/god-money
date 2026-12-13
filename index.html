@@ -1,0 +1,359 @@
+<!DOCTYPE html>
+<html lang="ja">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,maximum-scale=1">
+<title>GODマネー💰</title>
+<style>
+*{box-sizing:border-box}
+body{margin:0;background:#14232e;color:white;font-family:system-ui,sans-serif;text-align:center}
+main{max-width:480px;margin:auto;padding:12px}
+h1{color:#ffd451;margin:10px}
+small{color:#b9c8d1}
+button{border:0;border-radius:12px;padding:13px 20px;font-size:16px;font-weight:bold;background:#ffd451;color:#302400;margin:6px;cursor:pointer}
+button:disabled{opacity:.4}
+.panel{background:#233846;border-radius:15px;padding:12px;margin:10px 0}
+.stats{display:flex;justify-content:space-around;gap:8px}
+.stats div{flex:1}
+strong{display:block;font-size:20px;color:#ffd451}
+canvas{width:100%;height:auto;border-radius:14px;touch-action:none;background:#e9cf99}
+#game{display:none}
+#timer{font-size:36px;font-weight:bold;color:#ffd451}
+#house{font-size:100px;padding:20px}
+#scores{display:grid;grid-template-columns:repeat(4,1fr);gap:5px;font-size:12px}
+</style>
+</head>
+<body>
+<main>
+<h1>GODマネー💰</h1>
+<small>Ver.0.1</small>
+
+<section id="home">
+<div class="panel stats">
+<div>所持金<strong id="wallet">¥0</strong></div>
+<div>総資産<strong id="assets">¥0</strong></div>
+</div>
+<div class="panel">
+<div id="house">📦</div>
+<p>現在の住居：ダンボール</p>
+</div>
+<button onclick="startGame()">CPUと対戦する</button>
+<p><small>神様のお金を拾って成り上がれ！</small></p>
+</section>
+
+<section id="game">
+<div class="panel">
+<div id="roundText"></div>
+<div id="timer">20</div>
+<div id="message">ルートを描いてください</div>
+</div>
+<canvas id="field" width="360" height="400"></canvas>
+<div class="panel" id="scores"></div>
+<button id="clear" onclick="clearRoute()">描き直す</button>
+<button id="ready" onclick="runRound()">決定</button>
+</section>
+</main>
+<script>
+const $=id=>document.getElementById(id);
+const canvas=$('field');
+const ctx=canvas.getContext('2d');
+const colors=['#1976ed','#df4444','#229955','#a34dc4'];
+const names=['あなた','CPU 1','CPU 2','CPU 3'];
+const coins=[1,5,10,50,100,500];
+const bills=[1000,2000,5000,10000];
+const personalities=['欲張り','堅実','慎重','おバカ'];
+let wallet=0;
+try{wallet=Number(localStorage.getItem('godMoneyWallet')||0)||0}catch(e){}
+let round=0,players=[],money=[],effects=[];
+let phase='home',started=0,drawing=false;
+let totals=[0,0,0,0],last=0;
+let types=[];
+
+function yen(n){return '¥'+n.toLocaleString('ja-JP')}
+function updateHome(){
+ $('wallet').textContent=yen(wallet);
+ $('assets').textContent=yen(wallet);
+}
+function random(min,max){return min+Math.random()*(max-min)}
+function pick(a){return a[Math.floor(Math.random()*a.length)]}
+function dist(a,b){return Math.hypot(a.x-b.x,a.y-b.y)}
+function shuffle(a){
+ for(let i=a.length-1;i>0;i--){
+ const j=Math.floor(Math.random()*(i+1));
+ [a[i],a[j]]=[a[j],a[i]];
+ }
+ return a;
+}
+function startGame(){
+ round=0;totals=[0,0,0,0];
+ types=Array.from({length:3},()=>pick(personalities));
+ $('home').style.display='none';
+ $('game').style.display='block';
+ nextRound();
+}
+function nextRound(){
+ round++;
+ const positions=shuffle([
+ {x:180,y:35},{x:325,y:200},
+ {x:180,y:365},{x:35,y:200}
+ ]);
+ players=positions.map((p,i)=>({
+ ...p,id:i,alive:true,route:[{...p}],step:1,
+ rest:false,earned:0
+ }));
+ money=[];effects=[];
+ let count=Math.floor(random(4,9));
+ for(let i=0;i<count;i++){
+ const bill=Math.random()<.22;
+ let p={x:random(45,315),y:random(65,335)};
+ for(let k=0;k<30;k++){
+ if(money.every(m=>dist(p,m)>25))break;
+ p={x:random(45,315),y:random(65,335)};
+ }
+ money.push({...p,bill,value:pick(bill?bills:coins),taken:false});
+ }
+ phase='plan';started=performance.now();
+ $('roundText').textContent='ROUND '+round+' / 5 ｜ '+(round<=3?'ビーチ':'火山');
+ $('message').textContent='自分のキャラから指でルートを描こう';
+ $('ready').disabled=false;
+ $('clear').disabled=false;
+ updateScores();
+}
+function clearRoute(){
+ if(phase==='plan'){
+ players[0].route=[{x:players[0].x,y:players[0].y}];
+ }
+}
+function point(e){
+ const r=canvas.getBoundingClientRect();
+ return {
+ x:Math.max(15,Math.min(345,(e.clientX-r.left)*360/r.width)),
+ y:Math.max(15,Math.min(385,(e.clientY-r.top)*400/r.height))
+ };
+}
+canvas.addEventListener('pointerdown',e=>{
+ if(phase!=='plan')return;
+ const p=point(e);
+ const route=players[0].route;
+ if(dist(p,players[0])<30){
+ clearRoute();
+ }else if(dist(p,route[route.length-1])>30){return}
+ drawing=true;
+ canvas.setPointerCapture(e.pointerId);
+});
+canvas.addEventListener('pointermove',e=>{
+ if(!drawing||phase!=='plan')return;
+ const p=point(e),r=players[0].route;
+ if(dist(p,r[r.length-1])>4&&r.length<1000)r.push(p);
+});
+canvas.addEventListener('pointerup',()=>drawing=false);
+canvas.addEventListener('pointercancel',()=>drawing=false);
+
+function cpuRoute(p){
+ let remaining=money.slice();
+ let pos={x:p.x,y:p.y};
+ const type=types[p.id-1];
+ for(let i=0;i<remaining.length+money.length;i++){
+ if(!remaining.length)break;
+ let target;
+ if(type==='おバカ'){
+ target=pick(remaining);
+ }else{
+ remaining.sort((a,b)=>{
+ function score(m){
+ let s=dist(pos,m);
+ if(type==='欲張り'&&m.bill)s*=.28;
+ if(type==='堅実'&&m.bill)s*=1.8;
+ if(type==='慎重'){
+ s+=players.filter(q=>q.id!==p.id)
+ .reduce((v,q)=>v+Math.max(0,100-dist(q,m)),0);
+ }
+ return s;
+ }
+ return score(a)-score(b);
+ });
+ target=remaining[0];
+ }
+ p.route.push({x:target.x,y:target.y});
+ pos=target;
+ remaining=remaining.filter(m=>m!==target);
+ }
+}
+function runRound(){
+ if(phase!=='plan')return;
+ drawing=false;
+ players.slice(1).forEach(cpuRoute);
+ phase='run';started=performance.now();last=started;
+ $('ready').disabled=true;
+ $('clear').disabled=true;
+ $('message').textContent='お金争奪戦 START！';
+}
+function updateScores(){
+ $('scores').innerHTML=players.map((p,i)=>
+ '<div style="color:'+colors[i]+';background:white;border-radius:8px;padding:6px">'+names[i]+'<br><b>'+yen(totals[i])+'</b></div>'
+ ).join('');
+}
+function move(p,dt){
+ let budget=65*dt;
+ while(budget>0&&p.step<p.route.length){
+ const target=p.route[p.step];
+ const d=dist(p,target);
+ if(d<=budget){
+ p.x=target.x;p.y=target.y;
+ budget-=d;p.step++;
+ }else{
+ p.x+=(target.x-p.x)*budget/d;
+ p.y+=(target.y-p.y)*budget/d;
+ budget=0;
+ }
+ }
+}
+function simulate(dt,t){
+ for(const p of players){
+ if(!p.alive)continue;
+ p.rest=t>=5&&t<5.5;
+ if(!p.rest)move(p,dt);
+ }
+ const crashed=new Set();
+ for(let i=0;i<4;i++){
+ for(let j=i+1;j<4;j++){
+ const a=players[i],b=players[j];
+ if(a.alive&&b.alive&&dist(a,b)<18){
+ crashed.add(a);crashed.add(b);
+ }
+ }
+ }
+ for(const p of crashed){
+ p.alive=false;
+ effects.push({x:p.x,y:p.y,text:round>=4?'🔥':'💥',until:performance.now()+800});
+ }
+ for(const m of money){
+ if(m.taken)continue;
+ const candidates=players.filter(p=>p.alive&&dist(p,m)<13)
+ .sort((a,b)=>dist(a,m)-dist(b,m));
+ if(candidates.length){
+ const p=candidates[0];
+ m.taken=true;
+ totals[p.id]+=m.value;
+ effects.push({x:m.x,y:m.y,text:'+'+m.value+'円',until:performance.now()+1000});
+ updateScores();
+ }
+ }
+}
+function finishRound(){
+ if(phase!=='run')return;
+ phase='result';
+ $('timer').textContent='終了';
+ $('message').textContent=round===5?'全ラウンド終了！':'ラウンド終了！';
+ setTimeout(()=>{
+ if(round<5)nextRound();
+ else finishGame();
+ },1400);
+}
+function finishGame(){
+ const best=Math.max(...totals);
+ const love=Math.random()<.05;
+ const multiplier=love?(totals[0]===best?3:1.5):1;
+ const reward=Math.ceil(totals[0]*multiplier);
+ wallet+=reward;
+ try{localStorage.setItem('godMoneyWallet',String(wallet))}catch(e){}
+ const rank=1+totals.filter(n=>n>totals[0]).length;
+ phase='home';
+ alert((love?'💗 神の愛 発動！\\n':'')+
+ '総合 '+rank+'位\\n獲得金額 '+yen(reward));
+ $('game').style.display='none';
+ $('home').style.display='block';
+ updateHome();
+}
+function draw(now){
+ const beach=round<=3;
+ ctx.fillStyle=beach?'#ecd7a3':'#533d3b';
+ ctx.fillRect(0,0,360,400);
+ ctx.fillStyle=beach?'#56bccb':'#d74720';
+ ctx.fillRect(0,0,360,17);
+ ctx.fillRect(0,383,360,17);
+ ctx.textAlign='center';
+ ctx.font='23px sans-serif';
+ ctx.fillText(beach?'🌴':'🌋',20,45);
+ ctx.fillText(beach?'🌴':'🌋',340,380);
+ for(const m of money){
+ if(m.taken)continue;
+ ctx.save();ctx.translate(m.x,m.y);
+ if(m.bill){
+ ctx.fillStyle='#329850';
+ ctx.fillRect(-11,-6,22,12);
+ ctx.strokeStyle='#b5e4b6';
+ ctx.strokeRect(-8,-3,16,6);
+ }else{
+ ctx.fillStyle='#e7b52b';
+ ctx.strokeStyle='#9c7115';
+ ctx.beginPath();
+ ctx.ellipse(0,0,6,10,.5,0,Math.PI*2);
+ ctx.fill();ctx.stroke();
+ }
+ ctx.restore();
+ }
+ if(phase==='plan'){
+ ctx.strokeStyle=colors[0];ctx.lineWidth=3;
+ ctx.lineJoin='round';ctx.lineCap='round';
+ ctx.beginPath();
+ players[0].route.forEach((p,i)=>i?ctx.lineTo(p.x,p.y):ctx.moveTo(p.x,p.y));
+ ctx.stroke();
+ }
+ for(const p of players){
+ if(!p.alive)continue;
+ const wobble=phase==='run'&&!p.rest?Math.sin(now/45+p.id)*3:0;
+ ctx.save();
+ ctx.translate(p.x,p.y+wobble);
+ ctx.strokeStyle='#302820';ctx.lineWidth=3;
+ ctx.beginPath();
+ ctx.moveTo(-4,5);ctx.lineTo(-6+wobble,13);
+ ctx.moveTo(4,5);ctx.lineTo(6-wobble,13);
+ ctx.stroke();
+ ctx.fillStyle=colors[p.id];
+ ctx.fillRect(-7,-5,14,15);
+ ctx.fillStyle='#efbc91';
+ ctx.beginPath();ctx.ellipse(0,-12,9,12,0,0,Math.PI*2);ctx.fill();
+ ctx.fillStyle='#222';
+ ctx.fillRect(-5,-15,3,3);
+ ctx.fillRect(3,-15,3,3);
+ ctx.fillRect(-3,-8,7,2);
+ ctx.font='bold 10px sans-serif';
+ ctx.fillStyle=beach?'#302820':'white';
+ ctx.fillText(p.id===0?'YOU':p.id+1+'P',0,25);
+ if(p.rest)ctx.fillText('ハァ…',0,-30);
+ ctx.restore();
+ }
+ effects=effects.filter(e=>e.until>now);
+ for(const e of effects){
+ ctx.font='bold 17px sans-serif';
+ ctx.fillStyle='#fff';
+ ctx.strokeStyle='#422d19';ctx.lineWidth=3;
+ ctx.strokeText(e.text,e.x,e.y-20);
+ ctx.fillText(e.text,e.x,e.y-20);
+ }
+}
+function loop(now){
+ if(phase==='plan'){
+ const left=Math.max(0,20-(now-started)/1000);
+ $('timer').textContent=Math.ceil(left);
+ if(left<=0)runRound();
+ }
+ if(phase==='run'){
+ const t=(now-started)/1000;
+ const dt=Math.min(.05,(now-last)/1000);
+ last=now;
+ $('timer').textContent=Math.max(0,Math.ceil(10-t));
+ if(t<10){
+ simulate(dt,t);
+ if(players.every(p=>!p.alive))finishRound();
+ }else finishRound();
+ }
+ if(phase!=='home')draw(now);
+ requestAnimationFrame(loop);
+}
+updateHome();
+requestAnimationFrame(loop);
+</script>
+</body>
+</html>
